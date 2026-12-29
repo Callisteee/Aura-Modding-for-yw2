@@ -1116,7 +1116,7 @@ def file_stamp(file_path):
     return [s.st_size, s.st_mtime_ns]
 
 
-def install(yokai, fa, color, size, known_stamp=None, report=lambda t, x=None: None):
+def install(yokai, fa, color, size, opacity, known_stamp=None, report=lambda t, x=None: None):
     model, name, data_bytes = read_yokai(yokai)
     tmp = fa + ".tmp"
     if os.path.exists(tmp):
@@ -1134,7 +1134,7 @@ def install(yokai, fa, color, size, known_stamp=None, report=lambda t, x=None: N
     style = next((m for m in AURA_MODELS if p.has_file(MAIN_FA, _effect_path(f"e{m}_01c0"))), None)
     if not style:
         raise AuraError("This version of the game does not contain any aura.")
-    set_aura(p, model, style, color, size)
+    set_aura(p, model, style, color, size, opacity)
     try:
         archive.rewrite(tmp, p.added_files, lambda x: report("Installing…", x))
         report("Checking…")
@@ -1186,25 +1186,30 @@ class App(tk.Tk):
         ttk.Label(c, text="Color").grid(row=2, column=0, sticky="w", pady=(18, 6), padx=(0, 16))
         self.b_color = tk.Button(c, bg=self.color, activebackground=self.color, relief="solid", bd=1, cursor="hand2", command=self.choose_color)
         self.b_color.grid(row=2, column=1, sticky="ew", pady=(18, 6))
-        ttk.Label(c, text="Size").grid(row=3, column=0, sticky="w", pady=6)
-        t = ttk.Frame(c)
-        t.grid(row=3, column=1, sticky="ew", pady=6)
-        t.columnconfigure(0, weight=1)
-        self.size_var = tk.DoubleVar(value=100)
-        self.l_size = ttk.Label(t, text="100%", width=6, anchor="e")
-        self.l_size.grid(row=0, column=1)
-        self.s_size = ttk.Scale(t, from_=50, to=200, variable=self.size_var, command=lambda v: self.l_size.config(text=f"{round(float(v))}%"))
-        self.s_size.grid(row=0, column=0, sticky="ew")
+        self.size_var, self.s_size, self.l_size = self.make_slider(c, 3, "Size", 50, 200, 100)
+        self.opacity_var, self.s_opacity, self.l_opacity = self.make_slider(c, 4, "Opacity", 5, 200, 70)
         self.b_ok = ttk.Button(c, text="Install into the .fa", command=self.install, state="disabled")
-        self.b_ok.grid(row=4, column=0, columnspan=2, sticky="ew", ipady=6, pady=(18, 8))
+        self.b_ok.grid(row=5, column=0, columnspan=2, sticky="ew", ipady=6, pady=(18, 8))
         self.bar = ttk.Progressbar(c, maximum=1)
-        self.bar.grid(row=5, column=0, columnspan=2, sticky="ew")
+        self.bar.grid(row=6, column=0, columnspan=2, sticky="ew")
         self.status = ttk.Label(c, text="", wraplength=360, justify="left")
-        self.status.grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.status.grid(row=7, column=0, columnspan=2, sticky="w", pady=(8, 0))
         if os.path.exists(self.r.get("fa", "")):
             self.refresh()
         if len(sys.argv) > 1:
             self.open_yokai(sys.argv[1])
+
+    def make_slider(self, c, grid_row, caption, lowest, limit, new_value):
+        ttk.Label(c, text=caption).grid(row=grid_row, column=0, sticky="w", pady=6, padx=(0, 16))
+        t = ttk.Frame(c)
+        t.grid(row=grid_row, column=1, sticky="ew", pady=6)
+        t.columnconfigure(0, weight=1)
+        v = tk.DoubleVar(value=new_value)
+        l = ttk.Label(t, text=f"{new_value}%", width=6, anchor="e")
+        l.grid(row=0, column=1)
+        s = ttk.Scale(t, from_=lowest, to=limit, variable=v, command=lambda x: l.config(text=f"{round(float(x))}%"))
+        s.grid(row=0, column=0, sticky="ew")
+        return v, s, l
 
     def refresh(self):
         if self.yokai:
@@ -1257,7 +1262,7 @@ class App(tk.Tk):
 
     def install(self):
         self.set_enabled(False)
-        threading.Thread(target=self._work, args=(self.yokai, self.r["fa"], self.color, round(self.size_var.get()) / 100, self.r.get("file_stamp")), daemon=True).start()
+        threading.Thread(target=self._work, args=(self.yokai, self.r["fa"], self.color, round(self.size_var.get()) / 100, round(self.opacity_var.get()) / 100, self.r.get("file_stamp")), daemon=True).start()
         self.poll()
 
     def _work(self, *a):
@@ -1271,7 +1276,7 @@ class App(tk.Tk):
             self.messages.put(("error", f"Something went wrong: {type(e).__name__}, {e}", None))
 
     def set_enabled(self, enabled):
-        for b in (self.b_yokai, self.b_color, self.s_size, self.b_ok, self.b_fa):
+        for b in (self.b_yokai, self.b_color, self.s_size, self.s_opacity, self.b_ok, self.b_fa):
             b.config(state="normal" if enabled else "disabled")
 
     def poll(self):

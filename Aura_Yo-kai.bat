@@ -10,7 +10,8 @@ echo     1. Choose the Yo-kai .xc file   (example: y152000_p00.xc)
 echo     2. Choose the .fa file          (yw2_a.fa)
 echo     3. Pick the aura color
 echo     4. Set the aura size            (50%% to 200%%)
-echo     5. Click "Install into the .fa"
+echo     5. Set the aura opacity         (5%% to 200%%, original: 70%%)
+echo     6. Click "Install into the .fa"
 echo.
 echo   GOOD TO KNOW
 echo     - The .xc and its aura are installed directly into your .fa
