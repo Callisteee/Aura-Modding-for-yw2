@@ -264,13 +264,13 @@ class Arc0:
         self.bad_crcs = 0
         seen = 0
         for i in range(nr):
-            _c, _a, _b, first, num, base, name_pos = struct.unpack_from("<I4Hii", folder_table, i * 20)
+            _c, _a, _b, first, num, base_folder, name_pos = struct.unpack_from("<I4Hii", folder_table, i * 20)
             folder = _text(_cstr(names, name_pos))
             for j in range(first, first + num):
                 if j >= nf:
                     raise ArchiveError("file number outside the table")
                 crc, n, d, s = struct.unpack_from("<4I", self.files_table, j * 16)
-                raw = _cstr(names, base + n)
+                raw = _cstr(names, base_folder + n)
                 if zlib.crc32(raw) != crc:
                     self.bad_crcs += 1
                 start_pos = o[4] + d
@@ -295,8 +295,8 @@ class Arc0:
         nr = struct.unpack_from("<H", self.head, 0x18)[0]
         folders = []
         for i in range(nr):
-            crc, a, b, first, num, base, name_pos = struct.unpack_from("<I4Hii", folder_table, i * 20)
-            folders.append({"crc": crc, "a": a, "b": b, "base": base, "name": name_pos, "file_path": _text(_cstr(names, name_pos)),
+            crc, a, b, first, num, base_folder, name_pos = struct.unpack_from("<I4Hii", folder_table, i * 20)
+            folders.append({"crc": crc, "a": a, "b": b, "base_folder": base_folder, "name": name_pos, "file_path": _text(_cstr(names, name_pos)),
                              "first": first, "f": [list(struct.unpack_from("<4I", file_table, j * 16)) for j in range(first, first + num)]})
         parents = {d["file_path"]: d for d in folders}
         ranks = list(struct.unpack(f"<{len(hierarchy) // 4}I", hierarchy))
@@ -312,7 +312,7 @@ class Arc0:
                 crc = zlib.crc32(folder_name.encode("ascii"))
                 if any(x["crc"] == crc for x in folders):
                     raise ArchiveError(f"hash already used by another folder: {folder_name}")
-                d = {"crc": crc, "a": len(ranks) + 1 if standard_order else 0, "b": 0, "base": len(names) + len(folder_name) + 1, "name": len(names), "file_path": folder_name, "first": 1 << 30, "f": []}
+                d = {"crc": crc, "a": len(ranks) + 1 if standard_order else 0, "b": 0, "base_folder": len(names) + len(folder_name) + 1, "name": len(names), "file_path": folder_name, "first": 1 << 30, "f": []}
                 names += folder_name.encode("ascii") + b"\0"
                 parent = parents.get(folder_name.rstrip("/").rpartition("/")[0] + "/") if folder_name.count("/") > 1 else parents.get("")
                 if parent is None and standard_order:
@@ -330,7 +330,7 @@ class Arc0:
             crc = zlib.crc32(name)
             if any(x[0] == crc for x in d["f"]):
                 raise ArchiveError(f"hash already used by another file: {c}")
-            d["f"].append([crc, len(names) - d["base"], *places[c]])
+            d["f"].append([crc, len(names) - d["base_folder"], *places[c]])
             d["f"].sort()
             names += name + b"\0"
         h = ranks if standard_order else [d["crc"] for d in sorted(parents.values(), key=lambda x: x["file_path"]) if d["file_path"]]
@@ -345,7 +345,7 @@ class Arc0:
         nf = len(out_f) // 16
         if nf > 0xFFFF or len(folders) > 0xFFFF:
             raise ArchiveError("too many files for the ARC0 format (65,535 at most)")
-        out_d = b"".join(struct.pack("<I4Hii", x["crc"], x["a"], x["b"], x["first"], len(x["f"]), x["base"], x["name"]) for x in folders)
+        out_d = b"".join(struct.pack("<I4Hii", x["crc"], x["a"], x["b"], x["first"], len(x["f"]), x["base_folder"], x["name"]) for x in folders)
         return [out_d, struct.pack(f"<{len(h)}I", *h), bytes(out_f), bytes(names)], len(folders), len(h), nf
 
     def _build_header(self, replacements, place=0):
@@ -1062,8 +1062,8 @@ MAIN_FA = "yw2_a.fa"
 
 class _Game:
 
-    def __init__(self, archive):
-        self.archive, self.added_files, self.d = archive, {}, {}
+    def __init__(self, archive, folder=None):
+        self.archive, self.folder, self.added_files, self.d = archive, folder, {}, {}
 
     def main_archive(self):
         return MAIN_FA
@@ -1072,7 +1072,12 @@ class _Game:
         return c in self.added_files or c in self.archive.entries
 
     def file_data(self, _s, c, original=False):
-        return self.archive.read_data(c) if original or c not in self.added_files else self.added_files[c]
+        if not original and c in self.added_files:
+            return self.added_files[c]
+        if not original and self.folder and os.path.isfile(os.path.join(self.folder, c)):
+            with open(os.path.join(self.folder, c), "rb") as f:
+                return f.read()
+        return self.archive.read_data(c)
 
     def container_files(self, s, c, original=False):
         return extract_xpck(self.file_data(s, c, original))
@@ -1116,18 +1121,11 @@ def file_stamp(file_path):
     return [s.st_size, s.st_mtime_ns]
 
 
-def install(yokai, fa, color, size, opacity, known_stamp=None, report=lambda t, x=None: None):
+def prepare(archive, yokai, color, size, opacity, folder=None):
     model, name, data_bytes = read_yokai(yokai)
-    tmp = fa + ".tmp"
-    if os.path.exists(tmp):
-        os.remove(tmp)
-    archive = read_fa(fa)
-    front = file_stamp(fa)
-    if shutil.disk_usage(os.path.dirname(os.path.abspath(fa))).free < archive.size * 1.05:
-        raise AuraError(f"Not enough disk space: {archive.size * 1.05 / 1e9:.1f} GB of free space needed.")
-    p = _Game(archive)
+    p = _Game(archive, folder)
     c = f"data/character/{model}/{name}.xc"
-    if not p.has_file(MAIN_FA, c) or archive.read_data(c) != data_bytes:
+    if not p.has_file(MAIN_FA, c) or p.file_data(MAIN_FA, c) != data_bytes:
         p.added_files[c] = data_bytes
     if not p.has_file(MAIN_FA, f"data/character/{model}/{model}_p00.xc"):
         raise AuraError(f"Choose the Yo-kai's model file: {model}_p00.xc.")
@@ -1135,10 +1133,53 @@ def install(yokai, fa, color, size, opacity, known_stamp=None, report=lambda t, 
     if not style:
         raise AuraError("This version of the game does not contain any aura.")
     set_aura(p, model, style, color, size, opacity)
+    return p.added_files
+
+
+def extract_files(yokai, fa, color, size, opacity, base_folder, known_stamp=None, report=lambda t, x=None: None):
+    report("Extracting…")
+    archive = read_fa(fa)
+    t = file_stamp(fa)
+    if known_stamp and known_stamp[1] == t and os.path.isdir(known_stamp[0]):
+        folder = known_stamp[0]
+    else:
+        folder, k = base_folder, 1
+        while os.path.exists(folder):
+            k += 1
+            folder = f"{base_folder} {k}"
+    added_files = prepare(archive, yokai, color, size, opacity, folder)
+    written_files = []
     try:
-        archive.rewrite(tmp, p.added_files, lambda x: report("Installing…", x))
+        for c, d in added_files.items():
+            f = os.path.join(folder, *c.split("/"))
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            written_files.append(f)
+            with open(f + ".tmp", "wb") as g:
+                g.write(d)
+        for f in written_files:
+            os.replace(f + ".tmp", f)
+    except OSError:
+        raise AuraError(f"Can't write to this folder: {folder}") from None
+    finally:
+        for f in written_files:
+            if os.path.exists(f + ".tmp"):
+                os.remove(f + ".tmp")
+    return [folder, t]
+
+
+def install(yokai, fa, color, size, opacity, known_stamp=None, report=lambda t, x=None: None):
+    tmp = fa + ".tmp"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    archive = read_fa(fa)
+    front = file_stamp(fa)
+    if shutil.disk_usage(os.path.dirname(os.path.abspath(fa))).free < archive.size * 1.05:
+        raise AuraError(f"Not enough disk space: {archive.size * 1.05 / 1e9:.1f} GB of free space needed.")
+    added_files = prepare(archive, yokai, color, size, opacity)
+    try:
+        archive.rewrite(tmp, added_files, lambda x: report("Installing…", x))
         report("Checking…")
-        archive.check_copy(tmp, p.added_files)
+        archive.check_copy(tmp, added_files)
         if file_stamp(fa) != front:
             raise AuraError("The .fa file changed during the installation. Please try again.")
         if front == known_stamp:
@@ -1161,6 +1202,7 @@ def install(yokai, fa, color, size, opacity, known_stamp=None, report=lambda t, 
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+OUTPUT_FOLDER = os.path.join(HERE, "Modified files")
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
 KNOWN_ERRORS = (AuraError, ArchiveError, ModelError)
 
@@ -1188,14 +1230,20 @@ class App(tk.Tk):
         self.b_color.grid(row=2, column=1, sticky="ew", pady=(18, 6))
         self.size_var, self.s_size, self.l_size = self.make_slider(c, 3, "Size", 50, 200, 100)
         self.opacity_var, self.s_opacity, self.l_opacity = self.make_slider(c, 4, "Opacity", 5, 200, 70)
-        self.b_ok = ttk.Button(c, text="Install into the .fa", command=self.install, state="disabled")
-        self.b_ok.grid(row=5, column=0, columnspan=2, sticky="ew", ipady=6, pady=(18, 8))
+        ttk.Label(c, text="Output").grid(row=5, column=0, sticky="nw", pady=6, padx=(0, 16))
+        t = ttk.Frame(c)
+        t.grid(row=5, column=1, sticky="w", pady=6)
+        self.files_only_var = tk.BooleanVar(value=bool(self.r.get("files_only")))
+        self.choices = [ttk.Radiobutton(t, text=n, value=v, variable=self.files_only_var, command=self.refresh) for n, v in (("Modified .fa", False), ("Modified files only", True))]
+        for b in self.choices:
+            b.grid(sticky="w")
+        self.b_ok = ttk.Button(c, command=self.install, state="disabled")
+        self.b_ok.grid(row=6, column=0, columnspan=2, sticky="ew", ipady=6, pady=(18, 8))
         self.bar = ttk.Progressbar(c, maximum=1)
-        self.bar.grid(row=6, column=0, columnspan=2, sticky="ew")
+        self.bar.grid(row=7, column=0, columnspan=2, sticky="ew")
         self.status = ttk.Label(c, text="", wraplength=360, justify="left")
-        self.status.grid(row=7, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        if os.path.exists(self.r.get("fa", "")):
-            self.refresh()
+        self.status.grid(row=8, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.refresh()
         if len(sys.argv) > 1:
             self.open_yokai(sys.argv[1])
 
@@ -1214,10 +1262,11 @@ class App(tk.Tk):
     def refresh(self):
         if self.yokai:
             self.b_yokai.config(text=os.path.basename(self.yokai))
-        if self.r.get("fa"):
+        if os.path.exists(self.r.get("fa", "")):
             self.b_fa.config(text=os.path.join(os.path.basename(os.path.dirname(self.r["fa"])), os.path.basename(self.r["fa"])))
         if self.yokai and os.path.exists(self.r.get("fa", "")):
             self.b_ok.config(state="normal")
+        self.b_ok.config(text="Get the modified files" if self.files_only_var.get() else "Install into the .fa")
         self.status.config(text="")
 
     def save_settings(self):
@@ -1250,7 +1299,7 @@ class App(tk.Tk):
             messagebox.showerror("Aura Yo-kai", str(e) if isinstance(e, KNOWN_ERRORS) else f"This file can't be read ({e}).", parent=self)
             return
         if self.r.get("fa") != f:
-            self.r = {"fa": f}
+            self.r = {"fa": f, "files_only": self.files_only_var.get()}
             self.save_settings()
         self.refresh()
 
@@ -1262,12 +1311,15 @@ class App(tk.Tk):
 
     def install(self):
         self.set_enabled(False)
-        threading.Thread(target=self._work, args=(self.yokai, self.r["fa"], self.color, round(self.size_var.get()) / 100, round(self.opacity_var.get()) / 100, self.r.get("file_stamp")), daemon=True).start()
+        self.r["files_only"] = files_only = self.files_only_var.get()
+        a = (self.yokai, self.r["fa"], self.color, round(self.size_var.get()) / 100, round(self.opacity_var.get()) / 100)
+        a += (OUTPUT_FOLDER, self.r.get("extracted")) if files_only else (self.r.get("file_stamp"),)
+        threading.Thread(target=self._work, args=(files_only, *a), daemon=True).start()
         self.poll()
 
-    def _work(self, *a):
+    def _work(self, files_only, *a):
         try:
-            self.messages.put(("finished", install(*a, lambda t, x=None: self.messages.put(("report", t, x))), None))
+            self.messages.put(("finished", (extract_files if files_only else install)(*a, lambda t, x=None: self.messages.put(("report", t, x))), files_only))
         except KNOWN_ERRORS as e:
             self.messages.put(("error", str(e), None))
         except PermissionError:
@@ -1276,7 +1328,7 @@ class App(tk.Tk):
             self.messages.put(("error", f"Something went wrong: {type(e).__name__}, {e}", None))
 
     def set_enabled(self, enabled):
-        for b in (self.b_yokai, self.b_color, self.s_size, self.s_opacity, self.b_ok, self.b_fa):
+        for b in (self.b_yokai, self.b_color, self.s_size, self.s_opacity, self.b_ok, self.b_fa, *self.choices):
             b.config(state="normal" if enabled else "disabled")
 
     def poll(self):
@@ -1293,6 +1345,11 @@ class App(tk.Tk):
             if kind == "error":
                 self.status.config(text="")
                 messagebox.showerror("Aura Yo-kai", t, parent=self)
+            elif x:
+                self.r["extracted"] = t
+                self.save_settings()
+                self.status.config(text=f"Done! The modified files are in: {t[0]}")
+                os.startfile(t[0])
             else:
                 self.r["file_stamp"] = t
                 self.save_settings()

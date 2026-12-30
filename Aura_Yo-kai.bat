@@ -11,14 +11,24 @@ echo     2. Choose the .fa file          (yw2_a.fa)
 echo     3. Pick the aura color
 echo     4. Set the aura size            (50%% to 200%%)
 echo     5. Set the aura opacity         (5%% to 200%%, original: 70%%)
-echo     6. Click "Install into the .fa"
+echo     6. Choose the output:
+echo          - Modified .fa          the aura is installed into your .fa
+echo          - Modified files only   you get just the changed files
+echo     7. Click the button at the bottom
 echo.
-echo   GOOD TO KNOW
+echo   MODIFIED .FA
 echo     - The .xc and its aura are installed directly into your .fa
 echo     - The original .fa is kept next to it as yw2_a.fa.bak
-echo     - Do it again with other Yo-kai: the auras add up
 echo     - To undo everything: delete yw2_a.fa and rename the .bak
 echo     - About 1 GB of free space is needed
+echo.
+echo   MODIFIED FILES ONLY
+echo     - Your .fa is only read, never changed
+echo     - The files go into the "Modified files" folder, next to this program
+echo     - They keep the game's folders, so you know where they go in the .fa
+echo     - If you use another .fa, a new folder is made ("Modified files 2"...)
+echo.
+echo   Do it again with other Yo-kai: the auras add up in both cases.
 echo.
 echo   COMPATIBLE GAMES
 echo     - Yo-kai Watch 2: Psychic Specters (Europe)   tested

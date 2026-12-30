@@ -1,6 +1,6 @@
 # Aura Yo-kai
 
-**Aura Yo-kai is a tool that lets you give an aura to any Yo-kai in Yo-kai Watch 2 and install it directly into `yw2_a.fa`.**
+**Aura Yo-kai is a tool that lets you give an aura to any Yo-kai in Yo-kai Watch 2 and install it directly into `yw2_a.fa`, or get only the modified files.**
 
 Created by Calliste
 
@@ -19,7 +19,8 @@ Created by Calliste
 4. Pick the aura color
 5. Set the aura size
 6. Set the aura opacity
-7. Click **Install into the .fa**
+7. Choose the output: **Modified .fa** or **Modified files only**
+8. Click the button at the bottom
 
 ## Settings
 
@@ -31,13 +32,25 @@ Created by Calliste
 
 The size and opacity are limited on purpose. You can change the limits in the code if needed, but the result may not look good.
 
-## Good to know
+## Output
+
+**Modified .fa**
 
 - The `.xc` and its aura are installed directly into your `.fa`
 - The original `.fa` is kept next to it as `yw2_a.fa.bak`
+- To undo everything: delete `yw2_a.fa` and rename `yw2_a.fa.bak` to `yw2_a.fa`
+
+**Modified files only**
+
+- Your `.fa` is only read, never changed
+- The files go into the `Modified files` folder, next to the program
+- They keep the game's folders (`data/...`), so you know where they go in the `.fa`
+- If you use another `.fa`, a new folder is made (`Modified files 2`...)
+
+**Both**
+
 - Do it again with other Yo-kai: the auras add up
 - Do it again with the same Yo-kai: the new aura replaces the old one
-- To undo everything: delete `yw2_a.fa` and rename `yw2_a.fa.bak` to `yw2_a.fa`
 
 ## Compatibility
 
