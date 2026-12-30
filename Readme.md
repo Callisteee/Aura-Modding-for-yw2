@@ -22,6 +22,8 @@ Created by Calliste
 7. Choose the output: **Modified .fa** or **Modified files only**
 8. Click the button at the bottom
 
+**/!\ A custom model requires a bone named `c_head` (recommended), `c_c2` or `c_c1` to attach the aura**
+
 ## Settings
 
 | Setting | Range | Default | Effect |
